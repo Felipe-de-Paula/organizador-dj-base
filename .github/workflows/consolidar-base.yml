@@ -1,0 +1,48 @@
+name: Consolidar Base Comunitária de BPM
+
+on:
+  schedule:
+    # Executa automaticamente a cada 6 horas (00:00, 06:00, 12:00, 18:00 UTC)
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: consolidar-base-comunitaria
+  cancel-in-progress: false
+
+jobs:
+  consolidar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar repositório da base comunitária
+        uses: actions/checkout@v4
+
+      - name: Consultar coletor Cloudflare e mesclar consensos
+        id: mesclar
+        env:
+          COLETOR_URL: https://organizador-dj-coletor.felipe-depaula16.workers.dev
+          CURADOR_KEY: ${{ secrets.CURADOR_KEY }}
+        run: |
+          python3 scripts/consolidar_base.py \
+            --arquivo base_comunitaria_bpm.json \
+            --saida-buckets /tmp/buckets_confirmar.json
+
+      - name: Publicar base comunitária atualizada
+        if: steps.mesclar.outputs.alterou == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add base_comunitaria_bpm.json
+          git commit -m "Consolida base comunitaria (+${{ steps.mesclar.outputs.novas_faixas }} faixas, +${{ steps.mesclar.outputs.novos_exemplos }} exemplos)"
+          git push origin main
+
+      - name: Confirmar limpeza dos itens publicados no BPM_KV
+        if: steps.mesclar.outputs.tem_confirmar == 'true'
+        env:
+          COLETOR_URL: https://organizador-dj-coletor.felipe-depaula16.workers.dev
+          CURADOR_KEY: ${{ secrets.CURADOR_KEY }}
+        run: |
+          python3 scripts/consolidar_base.py --confirmar /tmp/buckets_confirmar.json
